@@ -1,6 +1,6 @@
 {
   "name": "oetv-data-sync",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "private": true,
   "type": "module",
   "description": "定时提取 MacCMS 采集站接口数据，方案 B 双表按片名归并；影片库存 Turso，支持 turso / d1-rest / worker 通道，产出 JSONL 与 SQL",

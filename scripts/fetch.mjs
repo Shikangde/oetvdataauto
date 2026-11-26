@@ -566,4 +566,8 @@ console.log(`JSONL: ${path.relative(root, jsonlPath)}`);
 console.log(`SQL:   ${path.relative(root, sqlPath)}`);
 console.log(`状态: ${path.relative(root, statePath)}`);
 
-if (failures.length > 0 || uploadResult.failures.length > 0) process.exit(2);
+// 退出口径：上传批次失败，或全部源都未采到任何记录，才算失败退出；
+// 单源/单页偶发 403/503 只记入 failures 与日志，不拖垮整次任务。
+const uploadFailed = uploadResult.failures.length > 0;
+const collectedNothing = allRecords.length === 0;
+if (uploadFailed || collectedNothing) process.exit(2);
