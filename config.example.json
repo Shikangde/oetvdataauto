@@ -1,0 +1,47 @@
+{
+  "sources": [
+    { "key": "dytt", "name": "dytt影视", "baseUrl": "https://api.dyttcj.com/api.php/provide/vod/" }
+  ],
+  "fetch": {
+    "mode": "full",
+    "incremental": {
+      "latestPages": 5,
+      "minPages": 1,
+      "maxPages": 0,
+      "stopThreshold": 0.6,
+      "stopConsecutive": 2
+    },
+    "concurrency": 2,
+    "retries": 3,
+    "retryDelayMs": 2000,
+    "pageDelayMs": 800,
+    "timeoutMs": 15000,
+    "filterAdult": true,
+    "includeCategories": [],
+    "excludeCategories": []
+  },
+  "upload": {
+    "mode": "none",
+    "endpoint": "",
+    "token": "",
+    "batchSize": 500
+  },
+  "d1": {
+    "accountId": "",
+    "databaseId": "42c01132-be24-45b8-8979-37893fe3ac91",
+    "apiToken": ""
+  },
+  "turso": {
+    "url": "",
+    "authToken": ""
+  },
+  "output": {
+    "dir": "out",
+    "jsonl": "vod.jsonl",
+    "sql": "vod.sql",
+    "checkpoint": ".checkpoint.json",
+    "failures": "failures.json",
+    "state": "state.json",
+    "runLog": "run.log"
+  }
+}
