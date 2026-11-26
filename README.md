@@ -132,9 +132,9 @@ Worker 侧 `POST /api/admin/import` 已适配方案 B 双表（影片表走 Work
 
 | Secret | 说明 |
 |---|---|
-| `SOURCE_BASE_URL` | 采集站 API 地址，如 `https://api.dyttcj.com/api.php/provide/vod/` |
-| `SOURCE_KEY` | 源标识（入库后区分采集站），如 `dytt` |
-| `SOURCE_NAME` | 源展示名，如 `dytt影视` |
+| `SOURCE_BASE_URL` | 采集站 API 地址（仅覆盖第一源），如 `https://hhzyapi.com/api.php/provide/vod` |
+| `SOURCE_KEY` | 源标识（入库后区分采集站，仅覆盖第一源），如 `site_26` |
+| `SOURCE_NAME` | 源展示名（仅覆盖第一源），如 `线路 1` |
 | `MODE` | `full` 或 `incremental` |
 | `LATEST_PAGES` | 增量模式抓取的最新页数 |
 | `UPLOAD_MODE` | 上传通道：`none` / `worker` / `d1-rest` / `turso` |
@@ -154,7 +154,10 @@ Worker 侧 `POST /api/admin/import` 已适配方案 B 双表（影片表走 Work
 ```json
 {
   "sources": [
-    { "key": "dytt", "name": "dytt影视", "baseUrl": "https://api.dyttcj.com/api.php/provide/vod/" }
+    { "key": "site_26", "name": "线路 1", "baseUrl": "https://hhzyapi.com/api.php/provide/vod" },
+    { "key": "site_27", "name": "线路 2", "baseUrl": "https://api.wujinapi.com/api.php/provide/vod" },
+    { "key": "site_28", "name": "线路 3", "baseUrl": "https://api.apibdzy.com/api.php/provide/vod" },
+    { "key": "site_29", "name": "线路 4", "baseUrl": "https://360zy.com/api.php/provide/vod" }
   ],
   "fetch": {
     "mode": "full",

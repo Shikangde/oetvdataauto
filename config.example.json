@@ -1,6 +1,9 @@
 {
   "sources": [
-    { "key": "dytt", "name": "dytt影视", "baseUrl": "https://api.dyttcj.com/api.php/provide/vod/" }
+    { "key": "site_26", "name": "线路 1", "baseUrl": "https://hhzyapi.com/api.php/provide/vod" },
+    { "key": "site_27", "name": "线路 2", "baseUrl": "https://api.wujinapi.com/api.php/provide/vod" },
+    { "key": "site_28", "name": "线路 3", "baseUrl": "https://api.apibdzy.com/api.php/provide/vod" },
+    { "key": "site_29", "name": "线路 4", "baseUrl": "https://360zy.com/api.php/provide/vod" }
   ],
   "fetch": {
     "mode": "full",
