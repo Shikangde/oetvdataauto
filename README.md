@@ -25,17 +25,21 @@
 
 ```
 oetv-data-sync/
-├── .github/workflows/sync.yml   # GitHub Actions：定时 + 手动触发
+├── .github/workflows/
+│   ├── incremental.yml          # 增量任务：每 6 小时 + 手动触发
+│   └── full-sync.yml            # 全量任务：每周一次 + 手动触发（与增量完全独立）
 ├── config.example.json          # 源、模式、并发、过滤、上传通道、产物路径配置
 ├── .env.example                 # 环境变量覆盖示例（对应 GitHub Secrets）
-├── db/schema.sql                # 双表结构（SQLite / D1 兼容）
+├── db/schema.sql                # 双表结构 + sync_runs 运行日志表（SQLite / D1 兼容）
 ├── scripts/
-│   ├── fetch.mjs                # 采集主脚本（全量/增量 + 上传分发）
+│   ├── fetch.mjs                # 采集主脚本（全量/增量 + 上传分发 + 运行日志落库）
 │   ├── init-turso.mjs           # 免 CLI 初始化 Turso 库：执行 schema.sql 并校验表
+│   ├── logs.mjs                 # 查看 sync_runs 运行日志（一条命令看增量+全量）
 │   └── lib/
 │       ├── parse.mjs            # 字段映射 / 剧集解析 / 成人过滤 / 片名规范化
 │       ├── d1-rest.mjs          # D1 REST API 客户端 + 方案 B 归并提交
 │       ├── turso.mjs            # Turso HTTP pipeline 客户端 + 方案 B 归并提交
+│       ├── runlog.mjs           # 运行摘要写入 sync_runs / 读取运行历史
 │       └── parse.test.mjs        # 解析库自测
 └── out/                         # 运行产物（gitignore，不入库）
 ```
@@ -125,9 +129,14 @@ Worker 侧 `POST /api/admin/import` 已适配方案 B 双表（影片表走 Work
 ## 部署到 GitHub 定时任务
 
 1. 新建仓库，把本目录代码推送上去。
-2. Actions 已在 `.github/workflows/sync.yml` 配置：
-   - **定时**：每 6 小时一次（cron `0 */6 * * *`，UTC 时区）。
-   - **手动**：Actions 页面 `Run workflow`，可选模式、增量页数、上传通道。
+2. Actions 里是**两个互相独立的 workflow**，各自定时、各自手动触发，互不带动：
+
+| 文件 | 任务 | 定时（UTC） | 北京时间 | 手动参数 |
+|---|---|---|---|---|
+| `incremental.yml` | 增量 | `0 */6 * * *` | 08:00 / 14:00 / 20:00 / 次日 02:00 | `latestPages`、`uploadMode` |
+| `full-sync.yml` | 全量重扫 | `0 3 * * 0`（周日） | 周日 11:00 | `uploadMode` |
+
+   想跑增量就去 `vod-incremental` 点 `Run workflow`，只跑增量；要全量就点 `vod-full-sync`，只跑全量。
 3. （可选）仓库 **Settings → Secrets and variables → Actions** 配置以下密钥；不配则用 `config.example.json` 默认值。
 
 | Secret | 说明 |
@@ -135,7 +144,7 @@ Worker 侧 `POST /api/admin/import` 已适配方案 B 双表（影片表走 Work
 | `SOURCE_BASE_URL` | 采集站 API 地址（仅覆盖第一源），如 `https://hhzyapi.com/api.php/provide/vod` |
 | `SOURCE_KEY` | 源标识（入库后区分采集站，仅覆盖第一源），如 `site_26` |
 | `SOURCE_NAME` | 源展示名（仅覆盖第一源），如 `线路 1` |
-| `MODE` | `full` 或 `incremental` |
+| `MODE` | `full` 或 `incremental`（workflow 里已写死，一般不用配） |
 | `LATEST_PAGES` | 增量模式抓取的最新页数 |
 | `UPLOAD_MODE` | 上传通道：`none` / `worker` / `d1-rest` / `turso` |
 | `TURSO_DB_URL` | Turso 影片库 HTTP 地址（`--http-url` 输出的 https 地址，turso 通道） |
@@ -146,8 +155,30 @@ Worker 侧 `POST /api/admin/import` 已适配方案 B 双表（影片表走 Work
 | `IMPORT_ENDPOINT` | Worker 导入接口地址（worker 通道） |
 | `IMPORT_TOKEN` | 导入令牌（与 Worker `ADMIN_KEY` 一致，worker 通道） |
 | `IMPORT_BATCH_SIZE` | 每批条数 |
+| `LOG_TURSO_DB_URL` | （可选）日志专用库地址；不配则日志写进 `TURSO_DB_URL` 那个库 |
+| `LOG_TURSO_DB_AUTH_TOKEN` | （可选）日志专用库 token |
 
 > 定时任务注意：cron 最小粒度 5 分钟，可能排队延迟；私有仓库每月 Actions 分钟数有免费额度；runner 环境每次重置，不保留本地状态。
+
+## 运行日志（两仓/两任务共用一张表）
+
+每次运行结束，脚本把摘要写进数据库的 `sync_runs` 表，而不是只留在各仓库的 Actions 日志里——Actions 日志是按仓库/按 workflow 分开的，翻起来要来回切；`sync_runs` 只要拿到同一套凭证就能读写，多个仓库都往里写也不会串。
+
+```bash
+node scripts/logs.mjs              # 最近 20 条（增量+全量混排）
+node scripts/logs.mjs --limit 50
+node scripts/logs.mjs --job full   # 只看全量
+```
+
+字段：`run_id`（GitHub run_id）、`job`（incremental/full）、`trigger`（schedule/workflow_dispatch/local）、`repo`、`records`、`pages_ok/pages_total`、`failures`、`pushed`、`upload_failures`、`status`（ok/partial/failed）、`exit_code`、`sources_json`（每源明细）、`message`（失败摘要）。
+
+三个可选开关：
+
+- `LOG_TO_DB=false` — 关闭落库（只想看 Actions 日志时）。
+- `LOG_TURSO_DB_URL` / `LOG_TURSO_DB_AUTH_TOKEN` — 指向一个**独立的日志库**，与影片库彻底隔离。
+- `JOB_NAME` / `RUN_TRIGGER` / `RUN_ID` / `RUN_REPO` / `RUN_ACTOR` — 由 workflow 自动注入，本地运行可手动指定。
+
+日志落库失败不会让采集失败，只打一条警告。
 
 ## 配置项（config.example.json）
 
@@ -215,9 +246,12 @@ Worker 侧 `POST /api/admin/import` 已适配方案 B 双表（影片表走 Work
 
 ## 定时调度（GitHub Actions）
 
-- **增量（每 6 小时）**：自动探测排序方向，从最新端扫到上次已采条目即停，补新片并刷新已有片剧集进度。
-- **每周全量核验（每周日 03:00 UTC，北京 11:00）**：`MODE=full` + `FULL_REBUILD=true` 清掉断点整库重扫一遍，校正漏抓、刷新全部已有片的剧集进度与可变字段，作为兜底。
-- 手动触发（`workflow_dispatch`）可自选 `full / incremental` 模式与增量页数。
+两个 workflow 各自独立，互不引用、互不带动：
+
+- **`incremental.yml`（每 6 小时）**：自动探测排序方向，从最新端扫到上次已采条目即停，补新片并刷新已有片剧集进度。手动触发只跑增量，可填 `latestPages`。
+- **`full-sync.yml`（每周日 03:00 UTC，北京 11:00）**：`MODE=full` + `FULL_REBUILD=true` 清掉断点整库重扫一遍，校正漏抓、刷新全部已有片的剧集进度与可变字段，作为兜底。手动触发只跑全量。
+- 两者都带 `concurrency` 锁：同一任务不会叠跑，上一轮没结束下一轮排队而不是并发。
+- 运行结果都写进 `sync_runs` 表，用 `node scripts/logs.mjs` 一条命令看全部历史。
 
 ## 入库字段
 

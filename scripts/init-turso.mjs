@@ -76,10 +76,10 @@ async function main() {
   const tables = rows.map((r) => (typeof r[0] === 'object' && r[0] ? r[0].value : r[0]));
   console.log('[init] 当前表:', tables.join(', ') || '(空)');
 
-  for (const need of ['vod_items', 'vod_item_sources']) {
+  for (const need of ['vod_items', 'vod_item_sources', 'sync_runs']) {
     if (!tables.includes(need)) throw new Error(`缺少表 ${need}`);
   }
-  console.log('[init] 校验通过：vod_items / vod_item_sources 已就绪');
+  console.log('[init] 校验通过：vod_items / vod_item_sources / sync_runs 已就绪');
 }
 
 main().catch((err) => {

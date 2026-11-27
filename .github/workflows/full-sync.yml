@@ -1,0 +1,72 @@
+# 全量采集：清断点整库重扫一遍，校正历史漏抓、刷新全部已有片的剧集进度与可变字段。
+# 与增量完全独立：手动触发只跑本文件，不会带动增量。
+name: vod-full-sync
+
+on:
+  schedule:
+    # UTC 周日 03:00 → 北京时间周日 11:00。想更频繁可改成 '0 16 * * *'（每天北京 00:00）
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      uploadMode:
+        description: 上传通道（turso / d1-rest / worker / none）
+        type: choice
+        default: turso
+        options:
+          - turso
+          - d1-rest
+          - worker
+          - none
+
+concurrency:
+  # 全量重扫很重，同一时间只允许一个
+  group: vod-full-sync
+  cancel-in-progress: false
+
+jobs:
+  full:
+    runs-on: ubuntu-latest
+    # 全量遍历可能很久，给足 6 小时
+    timeout-minutes: 360
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 采集并写入（全量重扫）
+        env:
+          MODE: full
+          FULL_REBUILD: 'true'
+          JOB_NAME: full
+          UPLOAD_MODE: ${{ github.event.inputs.uploadMode || secrets.UPLOAD_MODE || 'turso' }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_TRIGGER: ${{ github.event_name }}
+          RUN_REPO: ${{ github.repository }}
+          RUN_ACTOR: ${{ github.actor }}
+          SOURCE_BASE_URL: ${{ secrets.SOURCE_BASE_URL }}
+          SOURCE_KEY: ${{ secrets.SOURCE_KEY }}
+          SOURCE_NAME: ${{ secrets.SOURCE_NAME }}
+          IMPORT_ENDPOINT: ${{ secrets.IMPORT_ENDPOINT }}
+          IMPORT_TOKEN: ${{ secrets.IMPORT_TOKEN }}
+          IMPORT_BATCH_SIZE: ${{ secrets.IMPORT_BATCH_SIZE || '500' }}
+          D1_ACCOUNT_ID: ${{ secrets.D1_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          D1_API_TOKEN: ${{ secrets.D1_API_TOKEN }}
+          TURSO_DB_URL: ${{ secrets.TURSO_DB_URL }}
+          TURSO_DB_AUTH_TOKEN: ${{ secrets.TURSO_DB_AUTH_TOKEN }}
+          LOG_TURSO_DB_URL: ${{ secrets.LOG_TURSO_DB_URL }}
+          LOG_TURSO_DB_AUTH_TOKEN: ${{ secrets.LOG_TURSO_DB_AUTH_TOKEN }}
+        run: node scripts/fetch.mjs
+
+      - name: 上传数据产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vod-full
+          path: out/
+          retention-days: 30
+          if-no-files-found: ignore

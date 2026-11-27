@@ -41,3 +41,33 @@ CREATE TABLE IF NOT EXISTS vod_item_sources (
 
 CREATE INDEX IF NOT EXISTS idx_sources_item ON vod_item_sources (item_id);
 CREATE INDEX IF NOT EXISTS idx_sources_key ON vod_item_sources (source_key);
+
+-- 采集运行日志：把每次运行（增量 / 全量，任一仓库、任一 workflow）的摘要集中写进一张表，
+-- 这样多个仓库都能写、也都能读，不必去各仓库的 Actions 页面翻日志。
+-- 日志与影片数据同库但不同表，互不干扰；如要彻底隔离，把 LOG_TURSO_DB_URL 指向新库即可。
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id          TEXT,                          -- GitHub run_id（本地运行留空）
+  job             TEXT    NOT NULL,              -- incremental / full
+  mode            TEXT,                          -- 本次实际采集模式
+  trigger         TEXT,                          -- schedule / workflow_dispatch / local
+  repo            TEXT,                          -- 哪个仓库触发的
+  actor           TEXT,                          -- 触发人
+  started_at      TEXT,
+  finished_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+  duration_ms     INTEGER,
+  records         INTEGER NOT NULL DEFAULT 0,    -- 去重后采集条数
+  pages_ok        INTEGER NOT NULL DEFAULT 0,
+  pages_total     INTEGER NOT NULL DEFAULT 0,
+  failures        INTEGER NOT NULL DEFAULT 0,    -- 抓取失败点数
+  upload_mode     TEXT,
+  pushed          INTEGER NOT NULL DEFAULT 0,
+  upload_failures INTEGER NOT NULL DEFAULT 0,    -- 上传失败批次数
+  status          TEXT    NOT NULL DEFAULT 'ok', -- ok / partial / failed
+  exit_code       INTEGER NOT NULL DEFAULT 0,
+  sources_json    TEXT,                          -- 每源明细 [{key,status,records,failures,...}]
+  message         TEXT                           -- 失败摘要（有失败时填）
+);
+
+CREATE INDEX IF NOT EXISTS idx_sync_runs_finished ON sync_runs (finished_at);
+CREATE INDEX IF NOT EXISTS idx_sync_runs_job ON sync_runs (job, finished_at);

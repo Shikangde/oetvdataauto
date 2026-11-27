@@ -1,0 +1,75 @@
+# 增量采集：每 6 小时抓各源最新 N 页，补充新片并刷新已有片的剧集进度。
+# 手动触发只会跑本文件（增量），不会带动全量；全量在 full-sync.yml 单独跑。
+name: vod-incremental
+
+on:
+  schedule:
+    # UTC，每 6 小时 → 北京时间 08:00 / 14:00 / 20:00 / 次日 02:00
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      latestPages:
+        description: 抓取各源最新几页
+        type: string
+        default: '5'
+      uploadMode:
+        description: 上传通道（turso / d1-rest / worker / none）
+        type: choice
+        default: turso
+        options:
+          - turso
+          - d1-rest
+          - worker
+          - none
+
+concurrency:
+  # 同一时间只跑一个增量任务，避免上一轮没跑完又叠进来
+  group: vod-incremental
+  cancel-in-progress: false
+
+jobs:
+  incremental:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 采集并写入（增量）
+        env:
+          MODE: incremental
+          JOB_NAME: incremental
+          LATEST_PAGES: ${{ github.event.inputs.latestPages || secrets.LATEST_PAGES || '5' }}
+          UPLOAD_MODE: ${{ github.event.inputs.uploadMode || secrets.UPLOAD_MODE || 'turso' }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_TRIGGER: ${{ github.event_name }}
+          RUN_REPO: ${{ github.repository }}
+          RUN_ACTOR: ${{ github.actor }}
+          SOURCE_BASE_URL: ${{ secrets.SOURCE_BASE_URL }}
+          SOURCE_KEY: ${{ secrets.SOURCE_KEY }}
+          SOURCE_NAME: ${{ secrets.SOURCE_NAME }}
+          IMPORT_ENDPOINT: ${{ secrets.IMPORT_ENDPOINT }}
+          IMPORT_TOKEN: ${{ secrets.IMPORT_TOKEN }}
+          IMPORT_BATCH_SIZE: ${{ secrets.IMPORT_BATCH_SIZE || '500' }}
+          D1_ACCOUNT_ID: ${{ secrets.D1_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          D1_API_TOKEN: ${{ secrets.D1_API_TOKEN }}
+          TURSO_DB_URL: ${{ secrets.TURSO_DB_URL }}
+          TURSO_DB_AUTH_TOKEN: ${{ secrets.TURSO_DB_AUTH_TOKEN }}
+          LOG_TURSO_DB_URL: ${{ secrets.LOG_TURSO_DB_URL }}
+          LOG_TURSO_DB_AUTH_TOKEN: ${{ secrets.LOG_TURSO_DB_AUTH_TOKEN }}
+        run: node scripts/fetch.mjs
+
+      - name: 上传数据产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vod-incremental
+          path: out/
+          retention-days: 30
+          if-no-files-found: ignore

@@ -16,6 +16,7 @@ import { mapVod, isAdult, sqlValue } from './lib/parse.mjs';
 import { compareOrder, evalStop } from './lib/order.mjs';
 import { D1RestClient, syncRecords as syncD1Records } from './lib/d1-rest.mjs';
 import { TursoClient, syncRecords as syncTursoRecords } from './lib/turso.mjs';
+import { recordRun } from './lib/runlog.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -570,4 +571,64 @@ console.log(`状态: ${path.relative(root, statePath)}`);
 // 单源/单页偶发 403/503 只记入 failures 与日志，不拖垮整次任务。
 const uploadFailed = uploadResult.failures.length > 0;
 const collectedNothing = allRecords.length === 0;
-if (uploadFailed || collectedNothing) process.exit(2);
+const exitCode = uploadFailed || collectedNothing ? 2 : 0;
+const status = collectedNothing ? 'failed' : (failures.length > 0 || uploadFailed ? 'partial' : 'ok');
+
+// —— 运行日志落库：写到 sync_runs，多个仓库 / 多个 workflow 共用同一张表 ——
+// 默认用影片库凭证（同库不同表）；想放独立日志库时配 LOG_TURSO_DB_URL / LOG_TURSO_DB_AUTH_TOKEN。
+async function writeRunLog() {
+  if (String(process.env.LOG_TO_DB || 'true').toLowerCase() === 'false') {
+    console.log('[runlog] LOG_TO_DB=false，跳过日志落库');
+    return;
+  }
+  const logUrl = (process.env.LOG_TURSO_DB_URL || uploadCfg.tursoUrl || '').trim();
+  const logToken = (process.env.LOG_TURSO_DB_AUTH_TOKEN || uploadCfg.tursoToken || '').trim();
+  if (!logUrl || !logToken) {
+    console.warn('[runlog] 无日志库凭证（LOG_TURSO_DB_URL 或 TURSO_DB_URL），跳过日志落库');
+    return;
+  }
+  try {
+    const client = new TursoClient({
+      url: logUrl,
+      authToken: logToken,
+      timeoutMs: fetchCfg.timeoutMs,
+      retries: fetchCfg.retries,
+      retryDelayMs: fetchCfg.retryDelayMs,
+    });
+    await recordRun(client, {
+      run_id: process.env.RUN_ID || null,
+      job: process.env.JOB_NAME || (mode === 'full' ? 'full' : 'incremental'),
+      mode,
+      trigger: process.env.RUN_TRIGGER || 'local',
+      repo: process.env.RUN_REPO || null,
+      actor: process.env.RUN_ACTOR || null,
+      started_at: state.startedAt,
+      finished_at: state.finishedAt,
+      duration_ms: state.durationMs,
+      records: state.totalRecords,
+      pages_ok: state.okPages,
+      pages_total: state.totalPages,
+      failures: state.failures,
+      upload_mode: state.upload.mode,
+      pushed: state.upload.pushed,
+      upload_failures: state.upload.failures,
+      status,
+      exit_code: exitCode,
+      sources_json: state.sources,
+      message: failures.slice(0, 5)
+        .map((f) => `${f.source || '-'}#${f.page || 0}: ${String(f.error || '').slice(0, 80)}`)
+        .join(' | ') || null,
+    });
+    console.log(`[runlog] 已写入 sync_runs：status=${status} exit=${exitCode}`);
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    console.warn(`[runlog] 日志落库失败（不影响主任务）: ${msg}`);
+    if (/no such table|sync_runs/i.test(msg)) {
+      console.warn('[runlog] 提示：先执行 node scripts/init-turso.mjs 建 sync_runs 表');
+    }
+  }
+}
+
+await writeRunLog();
+
+if (exitCode) process.exit(exitCode);
