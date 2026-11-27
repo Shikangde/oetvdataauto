@@ -532,6 +532,8 @@ for (const rep of sourceReports) {
     categoryTotals[cat] = (categoryTotals[cat] || 0) + n;
   }
 }
+// 成功页数按各源实际抓取页汇总（增量模式没有 checkpoint 页集合，用 donePages.size 会恒为 0）
+const okPagesTotal = sourceReports.reduce((a, r) => a + (r.okPages || 0), 0);
 const state = {
   startedAt,
   finishedAt,
@@ -539,7 +541,7 @@ const state = {
   mode,
   totalRecords: allRecords.length,
   totalPages,
-  okPages: donePages.size,
+  okPages: okPagesTotal,
   failures: failures.length,
   upload: { mode: uploadCfg.mode, pushed: uploadResult.pushed, batches: uploadResult.batches, failures: uploadResult.failures.length },
   sources: sourceReports,
@@ -548,7 +550,7 @@ const state = {
 };
 fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
 
-const logLine = `[${finishedAt}] mode=${mode} 耗时=${(durationMs / 1000).toFixed(1)}s 记录=${allRecords.length} 成功页=${donePages.size}/${totalPages} 失败=${failures.length} 推送=${uploadResult.pushed} 源=[${sourceReports.map((s) => `${s.key}:${s.status}(${s.records})`).join(', ')}]\n`;
+const logLine = `[${finishedAt}] mode=${mode} 耗时=${(durationMs / 1000).toFixed(1)}s 记录=${allRecords.length} 成功页=${okPagesTotal}/${totalPages} 失败=${failures.length} 推送=${uploadResult.pushed} 源=[${sourceReports.map((s) => `${s.key}:${s.status}(${s.records})`).join(', ')}]\n`;
 fs.appendFileSync(runLogPath, logLine);
 
 console.log('—— 完成 ——');
@@ -558,7 +560,7 @@ for (const rep of sourceReports) {
   const stop = rep.stopReason ? ` 停止=${rep.stopReason}` : '';
   console.log(`[源] ${rep.name} (${rep.key}) 状态=${rep.status} 页=${rep.okPages}/${rep.pagecount} 记录=${rep.records} 失败=${rep.failures}${dir}${hit}${stop}`);
 }
-console.log(`页数: 成功 ${donePages.size}/${totalPages}，失败 ${failures.length}`);
+console.log(`页数: 成功 ${okPagesTotal}/${totalPages}，失败 ${failures.length}`);
 console.log(`记录: ${allRecords.length} 条（去重后）`);
 if (uploadCfg.mode !== 'none') {
   console.log(`推送(${uploadCfg.mode}): ${uploadResult.pushed}/${allRecords.length} 条，失败批次 ${uploadResult.failures.length}`);
